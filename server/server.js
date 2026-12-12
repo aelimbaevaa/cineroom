@@ -15,10 +15,15 @@ const FRONTEND_URL = (
 ).replace(/\/$/, '');
 
 // Настройка CORS
+const allowedOrigins = [
+  'http://localhost:5173',
+  'https://cineroom-eosin.vercel.app'
+];
+
 const corsOptions = {
-    origin: FRONTEND_URL,
-    methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization']
+  origin: allowedOrigins,
+  methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
 };
 
 app.use(cors(corsOptions));
@@ -27,9 +32,9 @@ app.use(express.json());
 // Настройка Socket.IO
 const io = new Server(server, {
     cors: {
-        origin: FRONTEND_URL,
-        methods: ['GET', 'POST']
-    }
+  origin: allowedOrigins,
+  methods: ['GET', 'POST', 'PUT', 'OPTIONS']
+}
 });
 
 // Хранилище состояния воспроизведения
