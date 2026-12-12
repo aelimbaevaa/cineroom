@@ -34,7 +34,7 @@ function App() {
         setError('');
 
         try {
-            const response = await fetch('${API_URL}/api/rooms', {
+            const response = await fetch(`${API_URL}/api/rooms`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
