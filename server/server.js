@@ -9,18 +9,31 @@ const pool = require('./db');
 const app = express();
 const server = http.createServer(app);
 
-const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
+// Адрес фронтенда
+const FRONTEND_URL = (
+    process.env.FRONTEND_URL || 'http://localhost:5173'
+).replace(/\/$/, '');
 
-app.use(cors({
-    origin: FRONTEND_URL
-}));
+// Настройка CORS
+const corsOptions = {
+    origin: FRONTEND_URL,
+    methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization']
+};
 
+app.use(cors(corsOptions));
+app.use(express.json());
+
+// Настройка Socket.IO
 const io = new Server(server, {
     cors: {
         origin: FRONTEND_URL,
         methods: ['GET', 'POST']
     }
 });
+
+// Хранилище состояния воспроизведения
+const roomsState = {};
 
 // Проверка работы сервера
 app.get('/', (req, res) => {
@@ -29,18 +42,24 @@ app.get('/', (req, res) => {
     });
 });
 
-// Создание комнаты
+
+// =====================================
+// СОЗДАНИЕ КОМНАТЫ
+// =====================================
+
 app.post('/api/rooms', async (req, res) => {
-    const { title } = req.body;
-
-    const roomCode = crypto
-        .randomBytes(4)
-        .toString('hex')
-        .toUpperCase();
-
-    const client = await pool.connect();
+    let client;
 
     try {
+        const { title } = req.body;
+
+        const roomCode = crypto
+            .randomBytes(4)
+            .toString('hex')
+            .toUpperCase();
+
+        client = await pool.connect();
+
         await client.query('BEGIN');
 
         const roomResult = await client.query(
@@ -71,7 +90,9 @@ app.post('/api/rooms', async (req, res) => {
         });
 
     } catch (error) {
-        await client.query('ROLLBACK');
+        if (client) {
+            await client.query('ROLLBACK').catch(() => {});
+        }
 
         console.error('Room creation error:', error);
 
@@ -80,11 +101,17 @@ app.post('/api/rooms', async (req, res) => {
         });
 
     } finally {
-        client.release();
+        if (client) {
+            client.release();
+        }
     }
 });
 
-// Получение комнаты по коду
+
+// =====================================
+// ПОЛУЧЕНИЕ КОМНАТЫ
+// =====================================
+
 app.get('/api/rooms/:code', async (req, res) => {
     try {
         const result = await pool.query(
@@ -121,7 +148,12 @@ app.get('/api/rooms/:code', async (req, res) => {
         });
     }
 });
-// Подключение участника к комнате
+
+
+// =====================================
+// ПОДКЛЮЧЕНИЕ УЧАСТНИКА
+// =====================================
+
 app.post('/api/rooms/:code/join', async (req, res) => {
     try {
         const { username } = req.body;
@@ -147,7 +179,10 @@ app.post('/api/rooms/:code/join', async (req, res) => {
             `INSERT INTO participants (room_id, username)
              VALUES ($1, $2)
              RETURNING id, username`,
-            [roomResult.rows[0].id, username.trim().slice(0, 30)]
+            [
+                roomResult.rows[0].id,
+                username.trim().slice(0, 30)
+            ]
         );
 
         res.status(201).json({
@@ -164,13 +199,19 @@ app.post('/api/rooms/:code/join', async (req, res) => {
 });
 
 
-// Получение списка участников
+// =====================================
+// СПИСОК УЧАСТНИКОВ
+// =====================================
+
 app.get('/api/rooms/:code/participants', async (req, res) => {
     try {
         const result = await pool.query(
-            `SELECT participants.id, participants.username
+            `SELECT
+                participants.id,
+                participants.username
              FROM participants
-             JOIN rooms ON rooms.id = participants.room_id
+             JOIN rooms
+                ON rooms.id = participants.room_id
              WHERE rooms.room_code = $1
              ORDER BY participants.joined_at`,
             [req.params.code.toUpperCase()]
@@ -188,19 +229,30 @@ app.get('/api/rooms/:code/participants', async (req, res) => {
         });
     }
 });
-// Добавление видео в комнату
+
+
+// =====================================
+// ДОБАВЛЕНИЕ ВИДЕО
+// =====================================
+
 app.put('/api/rooms/:code/video', async (req, res) => {
     try {
         const { video_url, video_provider } = req.body;
 
         if (!video_url || !video_provider) {
-    return res.status(400).json({ error: 'Укажи ссылку на видео' });
-}
+            return res.status(400).json({
+                error: 'Укажи ссылку на видео'
+            });
+        }
 
-// Проверка, что это действительно http/https ссылка
-if (!video_url.startsWith('http://') && !video_url.startsWith('https://')) {
-    return res.status(400).json({ error: 'Недопустимый формат ссылки' });
-}
+        if (
+            !video_url.startsWith('http://') &&
+            !video_url.startsWith('https://')
+        ) {
+            return res.status(400).json({
+                error: 'Недопустимый формат ссылки'
+            });
+        }
 
         if (!['rutube', 'vk'].includes(video_provider)) {
             return res.status(400).json({
@@ -213,7 +265,12 @@ if (!video_url.startsWith('http://') && !video_url.startsWith('https://')) {
              SET video_url = $1,
                  video_provider = $2
              WHERE room_code = $3
-             RETURNING id, room_code, title, video_url, video_provider`,
+             RETURNING
+                id,
+                room_code,
+                title,
+                video_url,
+                video_provider`,
             [
                 video_url.trim(),
                 video_provider,
@@ -227,8 +284,10 @@ if (!video_url.startsWith('http://') && !video_url.startsWith('https://')) {
             });
         }
 
-        // Отправляем событие всем в комнате, чтобы они обновили плеер
-        io.to(req.params.code.toUpperCase()).emit('video-updated', result.rows[0]);
+        io.to(req.params.code.toUpperCase()).emit(
+            'video-updated',
+            result.rows[0]
+        );
 
         res.json({
             message: 'Видео добавлено',
@@ -244,14 +303,22 @@ if (!video_url.startsWith('http://') && !video_url.startsWith('https://')) {
     }
 });
 
-// Получение сообщений
+
+// =====================================
+// ПОЛУЧЕНИЕ СООБЩЕНИЙ
+// =====================================
+
 app.get('/api/rooms/:code/messages', async (req, res) => {
     try {
         const result = await pool.query(
-            `SELECT messages.id, messages.username,
-                    messages.message_text, messages.created_at
+            `SELECT
+                messages.id,
+                messages.username,
+                messages.message_text,
+                messages.created_at
              FROM messages
-             JOIN rooms ON rooms.id = messages.room_id
+             JOIN rooms
+                ON rooms.id = messages.room_id
              WHERE rooms.room_code = $1
              ORDER BY messages.created_at
              LIMIT 100`,
@@ -272,7 +339,10 @@ app.get('/api/rooms/:code/messages', async (req, res) => {
 });
 
 
-// Отправка сообщения
+// =====================================
+// ОТПРАВКА СООБЩЕНИЯ
+// =====================================
+
 app.post('/api/rooms/:code/messages', async (req, res) => {
     try {
         const { username, message } = req.body;
@@ -295,9 +365,14 @@ app.post('/api/rooms/:code/messages', async (req, res) => {
         }
 
         const result = await pool.query(
-            `INSERT INTO messages (room_id, username, message_text)
+            `INSERT INTO messages
+                (room_id, username, message_text)
              VALUES ($1, $2, $3)
-             RETURNING id, username, message_text, created_at`,
+             RETURNING
+                id,
+                username,
+                message_text,
+                created_at`,
             [
                 roomResult.rows[0].id,
                 username.trim().slice(0, 30),
@@ -317,59 +392,79 @@ app.post('/api/rooms/:code/messages', async (req, res) => {
         });
     }
 });
-// Хранилище последнего состояния для каждой комнаты
-const roomsState = {};
-// Подключение пользователей через Socket.IO
-io.on("connection", (socket) => {
-console.log("A user connected:", socket.id);
 
-// Вход пользователя в кинозал
-socket.on('join-room', async (roomCode) => {
-    try {
-        const result = await pool.query(
-            'SELECT id FROM rooms WHERE room_code = $1',
-            [roomCode.toUpperCase()]
-        );
-        // Отправляем новому участнику актуальное состояние, если оно есть
-const roomKey = roomCode.toUpperCase();
-if (roomsState[roomKey]) {
-    socket.emit('playback-update', roomsState[roomKey]);
-}
-        if (result.rows.length === 0) {
-            socket.emit('room-error', 'Комната не найдена');
+
+// =====================================
+// SOCKET.IO
+// =====================================
+
+io.on('connection', (socket) => {
+    console.log('A user connected:', socket.id);
+
+    // Вход в комнату
+    socket.on('join-room', async (roomCode) => {
+        try {
+            const roomKey = roomCode.toUpperCase();
+
+            const result = await pool.query(
+                'SELECT id FROM rooms WHERE room_code = $1',
+                [roomKey]
+            );
+
+            if (result.rows.length === 0) {
+                socket.emit('room-error', 'Комната не найдена');
+                return;
+            }
+
+            socket.join(roomKey);
+
+            console.log(`${socket.id} joined room ${roomKey}`);
+
+            // Передаём новому участнику последнее состояние
+            if (roomsState[roomKey]) {
+                socket.emit(
+                    'playback-update',
+                    roomsState[roomKey]
+                );
+            }
+
+            socket.to(roomKey).emit('user-joined');
+
+        } catch (error) {
+            console.error('Socket room error:', error);
+
+            socket.emit(
+                'room-error',
+                'Не удалось войти в комнату'
+            );
+        }
+    });
+
+    // Синхронизация воспроизведения
+    socket.on('playback-update', (data) => {
+        if (!data || !data.roomCode) {
             return;
         }
-        socket.join(roomCode.toUpperCase());
-        console.log(`${socket.id} joined room ${roomCode}`);
-        // Отправляем остальным участникам информацию о новом зрителе
-        socket.to(roomCode.toUpperCase()).emit('user-joined');
-    } catch (error) {
-        console.error('Socket room error:', error);
-        socket.emit('room-error', 'Не удалось войти в комнату');
-    }
-});
-// Передача команд управления видео
-socket.on('playback-update', (data) => {
-    if (!data || !data.roomCode) return;
 
-    const roomKey = data.roomCode.toUpperCase();
+        const roomKey = data.roomCode.toUpperCase();
 
-    // Сохраняем последнее состояние комнаты
-    roomsState[roomKey] = data;
+        roomsState[roomKey] = data;
 
-    // Пересылаем остальным участникам
-    socket.to(roomKey).emit('playback-update', data);
-});
-socket.on('disconnect', () => {
-    console.log('A user disconnected:', socket.id);
+        socket.to(roomKey).emit('playback-update', data);
+    });
+
+    socket.on('disconnect', () => {
+        console.log('A user disconnected:', socket.id);
+    });
 });
 
-});
+
+// =====================================
+// ЗАПУСК СЕРВЕРА
+// =====================================
 
 const PORT = process.env.PORT || 3001;
 
 server.listen(PORT, () => {
-server.listen(PORT, () => {
-
     console.log(`CINEROOM server running on port ${PORT}`);
 });
