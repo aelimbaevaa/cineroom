@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { io } from 'socket.io-client';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+const API_URL = import.meta.env.VITE_API_URL || '${API_URL}';
 import './App.css';
 
 function App() {
@@ -34,7 +34,7 @@ function App() {
         setError('');
 
         try {
-            const response = await fetch('http://localhost:3001/api/rooms', {
+            const response = await fetch('${API_URL}/api/rooms', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
@@ -162,7 +162,7 @@ function RoomPage({ code }) {
 
     // Загрузка комнаты
     useEffect(() => {
-        fetch(`http://localhost:3001/api/rooms/${code}`)
+        fetch(`${API_URL}/api/rooms/${code}`)
             .then(async (response) => {
                 const data = await response.json();
 
@@ -358,8 +358,8 @@ socket.on('video-updated', (updatedRoom) => {
     const loadChat = async () => {
         try {
             const [participantsResponse, messagesResponse] = await Promise.all([
-                fetch(`http://localhost:3001/api/rooms/${code}/participants`),
-                fetch(`http://localhost:3001/api/rooms/${code}/messages`)
+                fetch(`${API_URL}/api/rooms/${code}/participants`),
+                fetch(`${API_URL}/api/rooms/${code}/messages`)
             ]);
 
             const participantsData = await participantsResponse.json();
@@ -395,7 +395,7 @@ socket.on('video-updated', (updatedRoom) => {
 
         try {
             const response = await fetch(
-                `http://localhost:3001/api/rooms/${code}/join`,
+                `${API_URL}/api/rooms/${code}/join`,
                 {
                     method: 'POST',
                     headers: {
@@ -429,7 +429,7 @@ socket.on('video-updated', (updatedRoom) => {
 
         try {
             const response = await fetch(
-                `http://localhost:3001/api/rooms/${code}/messages`,
+                `${API_URL}/api/rooms/${code}/messages`,
                 {
                     method: 'POST',
                     headers: {
@@ -590,7 +590,7 @@ socket.on('video-updated', (updatedRoom) => {
 
                                 try {
                                     const response = await fetch(
-                                        `http://localhost:3001/api/rooms/${code}/video`,
+                                        `${API_URL}/api/rooms/${code}/video`,
                                         {
                                             method: 'PUT',
                                             headers: {

@@ -66,7 +66,7 @@ app.post('/api/rooms', async (req, res) => {
                 id: room.id,
                 code: room.room_code,
                 title: room.title,
-                link: `http://localhost:5173/room/${room.room_code}`
+                link: `${FRONTEND_URL}/room/${room.room_code}`
             }
         });
 
@@ -369,5 +369,7 @@ socket.on('disconnect', () => {
 const PORT = process.env.PORT || 3001;
 
 server.listen(PORT, () => {
+server.listen(PORT, () => {
+
     console.log(`CINEROOM server running on port ${PORT}`);
 });
